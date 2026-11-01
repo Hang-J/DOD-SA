@@ -32,10 +32,10 @@ import paddle
 from ppdet.core.workspace import create, load_config, merge_config
 from ppdet.utils.check import check_gpu, check_npu, check_xpu, check_mlu, check_version, check_config
 from ppdet.utils.cli import ArgsParser, merge_args
-from ppdet.engine import Trainer, init_parallel_env, Trainer_DAOD_no_flip_supression
+from ppdet.engine import init_parallel_env, Trainer_DAOD_no_flip_supression
 from ppdet.metrics.coco_utils import json_eval_results
 from ppdet.slim import build_slim_model
-from ppdet.utils.logger import setup_logger
+from ppdet.utils.logger import setup_logger, setup_save_dir_logger
 logger = setup_logger('eval')
 
 
@@ -172,6 +172,8 @@ def main():
     cfg = load_config(FLAGS.config)
     merge_args(cfg, FLAGS)
     merge_config(FLAGS.opt)
+    log_path = setup_save_dir_logger(cfg.save_dir)
+    logger.info("Terminal log will be saved to {}".format(log_path))
 
     # disable npu in config by default
     if 'use_npu' not in cfg:
@@ -189,7 +191,7 @@ def main():
         cfg.use_mlu = False
 
     if cfg.use_gpu:
-        place = paddle.set_device('gpu:7')
+        place = paddle.set_device(cfg.get("device", "gpu:0"))
     elif cfg.use_npu:
         place = paddle.set_device('npu')
     elif cfg.use_xpu:

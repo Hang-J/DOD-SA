@@ -36,7 +36,7 @@ from ppdet.utils.check import check_gpu, check_npu, check_xpu, check_mlu, check_
 from ppdet.utils.cli import ArgsParser, merge_args
 from ppdet.slim import build_slim_model
 
-from ppdet.utils.logger import setup_logger
+from ppdet.utils.logger import setup_logger, setup_save_dir_logger
 logger = setup_logger('train')
 
 
@@ -212,6 +212,8 @@ def main():
     cfg = load_config(FLAGS.config)
     merge_args(cfg, FLAGS)
     merge_config(FLAGS.opt)
+    log_path = setup_save_dir_logger(cfg.save_dir)
+    logger.info("Terminal log will be saved to {}".format(log_path))
 
     # disable npu in config by default
     if 'use_npu' not in cfg:
@@ -229,7 +231,7 @@ def main():
         cfg.use_mlu = False
 
     if cfg.use_gpu:
-        place = paddle.set_device('gpu:2')
+        place = paddle.set_device(cfg.get("device", "gpu:0"))
     elif cfg.use_npu:
         place = paddle.set_device('npu')
     elif cfg.use_xpu:

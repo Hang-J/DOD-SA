@@ -1,6 +1,6 @@
-metric: RBOX
-num_classes: 5
-#/data1/jinhang/Datasets/rbox_Drone_Vehicle
+# metric: RBOX
+# num_classes: 5
+# #/data1/jinhang/Datasets/rbox_Drone_Vehicle
 # TrainDataset:
 #   !Mutisprctral_COCODataSet_Paired
 #     vis_image_dir: train/trainimg

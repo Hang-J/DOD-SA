@@ -1286,51 +1286,112 @@ class Eval_Shift_VIS(BaseOperator):#HWC
             # apply bbox
             gt_bbox = self.apply_pts_right2left(gt_bbox, self.pix2)
             gt_poly = self.apply_pts_right2left(gt_poly, self.pix2)
-        image=copy.deepcopy(im)
-        #cv2.imwrite(f"/data1/jinhang/DA-DPDETR-Prominent_Position_Shift/DA-DPDETR/dataset/rbox_Drone_Vehicle/val/shifted_valimg/{(sample['im_id'][0]+1):05d}.jpg",image)#f"{num:05d}.jpg"
-        #save_denormalized_image(image,f"/data1/jinhang/DA-DPDETR-Prominent_Position_Shift/DA-DPDETR/dataset/rbox_Drone_Vehicle/val/shifted_valimg/{(sample['im_id'][0]+1):05d}.jpg")
+        # out_dir = "/data1/jinhang/Projects/DOD-SA/DA-DPDETR-Prominent_Poistion_Shift/DA-DPDETR/shifted_valimg"
+        # os.makedirs(out_dir, exist_ok=True)
+        # file_stem = f"{int(sample['im_id'][0]) + 1:05d}"
+
+        # vis_im, scale_x, scale_y = prepare_vis_image(
+        #     im,
+        #     mean=[0.485, 0.456, 0.406],
+        #     std=[0.229, 0.224, 0.225],
+        #     is_scale=True,
+        #     target_size=(840, 712),
+        # )
+
+        # raw_path = os.path.join(out_dir, f"{file_stem}.jpg")
+        # cv2.imwrite(raw_path, vis_im)
+
+        # vis_im_gt = vis_im.copy()
+        # gt_poly_vis = scale_polys(gt_poly, scale_x, scale_y)
+        # draw_polys(vis_im_gt, gt_poly_vis, color=(0, 255, 0), thickness=2)
+
+        # gt_path = os.path.join(out_dir, f"{file_stem}_gt.jpg")
+        # cv2.imwrite(gt_path, vis_im_gt)
         if flag == 'vis':
             sample['vis_image'] = im
             sample['gt_bbox_vis'] = gt_bbox
             sample['gt_poly_vis'] = gt_poly
 
         return sample
-def save_denormalized_image(im, save_path, mean=None, std=None, is_scale=True):
+def prepare_vis_image(im, mean=None, std=None, is_scale=True, target_size=None):
     """
-    将归一化后的图像反归一化并保存成图片文件
+    Convert image to uint8 HWC for visualization.
 
     Args:
-        im (np.ndarray): 输入图像，形状 (C, H, W)，float32。
-        save_path (str): 保存路径，比如 'output.png'
-        mean (list or tuple): 每个通道的均值，比如 [0.485, 0.456, 0.406]
-        std (list or tuple): 每个通道的标准差，比如 [0.229, 0.224, 0.225]
-        is_scale (bool): 是否在归一化前做了1/255的缩放，默认True
+        im (np.ndarray): Input image, HWC or CHW.
+        mean (list or tuple): Channel mean used for normalization.
+        std (list or tuple): Channel std used for normalization.
+        is_scale (bool): Whether 1/255 scaling was applied before normalization.
+        target_size (tuple[int, int] | None): (width, height) for resize.
+
+    Returns:
+        vis_im (np.ndarray): uint8 HWC image for visualization.
+        scale_x (float): x scale applied by resize.
+        scale_y (float): y scale applied by resize.
     """
     if mean is None:
-        mean = [0.485, 0.456, 0.406]  # 可以改成你的默认值
+        mean = [0.485, 0.456, 0.406]
     if std is None:
-        std = [0.229, 0.224, 0.225]   # 可以改成你的默认值
+        std = [0.229, 0.224, 0.225]
 
-    # (C, H, W) -> (H, W, C)
-    im = np.transpose(im, (1, 2, 0)).astype(np.float32) 
-    im = im.copy()
+    im = np.asarray(im)
+    scale_x = 1.0
+    scale_y = 1.0
 
-    # 反归一化
-    im *= np.array(std)[np.newaxis, np.newaxis, :]
-    im += np.array(mean)[np.newaxis, np.newaxis, :]
-    if is_scale:
-        im *= 255.0
+    if im.ndim == 3 and im.shape[0] in (1, 3) and im.shape[2] not in (1, 3):
+        # CHW -> HWC, then de-normalize if needed.
+        im = np.transpose(im, (1, 2, 0)).astype(np.float32)
+        im = im * np.array(std)[np.newaxis, np.newaxis, :]
+        im = im + np.array(mean)[np.newaxis, np.newaxis, :]
+        if is_scale:
+            im *= 255.0
+    else:
+        im = im.astype(np.float32)
+        if im.max() <= 1.0:
+            im *= 255.0
 
-    # 限制到 [0, 255]
-    im = np.clip(im, 0, 255)
+    im = np.clip(im, 0, 255).astype(np.uint8)
+    if im.ndim == 2:
+        im = cv2.cvtColor(im, cv2.COLOR_GRAY2BGR)
+    elif im.ndim == 3 and im.shape[2] == 1:
+        im = cv2.cvtColor(im, cv2.COLOR_GRAY2BGR)
 
-    # 转成 uint8
-    im = im.astype(np.uint8)
-    
-    # 保存
-    img = Image.fromarray(im)
-    img_resized = img.resize((840, 712))
-    img_resized.save(save_path)
+    if target_size is not None:
+        out_w, out_h = target_size
+        if im.shape[1] > 0 and im.shape[0] > 0:
+            scale_x = out_w / im.shape[1]
+            scale_y = out_h / im.shape[0]
+        im = cv2.resize(im, (out_w, out_h), interpolation=cv2.INTER_LINEAR)
+
+    return im, scale_x, scale_y
+
+
+def scale_polys(polys, scale_x, scale_y):
+    if polys is None:
+        return None
+    polys = np.asarray(polys)
+    if polys.size == 0:
+        return polys
+    polys = polys.astype(np.float32).copy()
+    polys[:, 0::2] *= scale_x
+    polys[:, 1::2] *= scale_y
+    return polys
+
+
+def draw_polys(image, polys, color=(0, 255, 0), thickness=2):
+    if polys is None:
+        return
+    polys = np.asarray(polys)
+    if polys.size == 0:
+        return
+    if polys.ndim == 1:
+        polys = polys.reshape(1, -1)
+    for poly in polys:
+        if poly.size < 8:
+            continue
+        pts = poly.reshape(-1, 2)
+        pts = np.round(pts).astype(np.int32)
+        cv2.polylines(image, [pts], isClosed=True, color=color, thickness=thickness)
 
 @register_op
 class Multi_Shift_Paired(BaseOperator):

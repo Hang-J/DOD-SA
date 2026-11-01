@@ -8,24 +8,15 @@ _BASE_: [
 ]
 
 # Stage 1
-ema_start_epochs: 14
-semi_start_epochs: 15
+ema_start_epochs: 4
+semi_start_epochs: 5
 
 #Stage 2
-stage2_start_epochs: 25
+stage2_start_epochs: 15
 
 # Stage 3
-stage3_start_epochs: 45
+stage3_start_epochs: 35
 
-# # Stage 1
-# ema_start_epochs: 56
-# semi_start_epochs: 57
-
-# # Stage 2
-# stage2_start_epochs: 67
-
-# # Stage 3
-# stage3_start_epochs: 82
 
 use_simple_ema: True
 ema_decay: 0.9999

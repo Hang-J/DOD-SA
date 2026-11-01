@@ -893,6 +893,7 @@ def load_pretrain_weight(model, pretrain_weight, ARSL_eval=False, mode ='default
 
         # 记录需要修改的键值对
         modify_keys = []
+        extra_keys = []
         #输出显示预训练权重
         original_stdout = sys.stdout
         with open('pretrain_weights_structure.txt', 'w') as f:
@@ -910,8 +911,11 @@ def load_pretrain_weight(model, pretrain_weight, ARSL_eval=False, mode ='default
                 new_k = k.replace('backbone_ir.', 'backbone_stream1.')
             elif k.startswith('backbone_vis.'):
                 new_k = k.replace('backbone_vis.', 'backbone_stream2.')
-            # elif k.startswith('transformer.'):
-            #     new_k = k.replace('transformer.', 'transformer_DPDETR.')
+            elif k.startswith('transformer.'):
+                if mode == 'multi_DAOD':
+                    extra_keys.append(
+                        (k.replace('transformer.', 'transformer_single.'), v))
+                new_k = k.replace('transformer.', 'transformer_DPDETR.')
             elif k.startswith('neck_ir.'):
                 new_k = k.replace('neck_ir.', 'neck_stream1.')
             elif k.startswith('neck_vis.'):
@@ -923,6 +927,9 @@ def load_pretrain_weight(model, pretrain_weight, ARSL_eval=False, mode ='default
         # 批量修改
         for old_k, new_k in modify_keys:
             param_state_dict[new_k] = param_state_dict.pop(old_k)
+        for new_k, value in extra_keys:
+            if new_k not in param_state_dict:
+                param_state_dict[new_k] = value
         if mode == 'default':
             param_state_dict = match_state_dict(model_dict, param_state_dict, mode)
         elif mode == 'multi':

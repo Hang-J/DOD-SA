@@ -31,14 +31,14 @@ import paddle
 
 from ppdet.core.workspace import load_config, merge_config
 
-from ppdet.engine import Trainer, init_parallel_env, set_random_seed, init_fleet_env, Trainer_DAOD_no_flip_supression
+from ppdet.engine import init_parallel_env, set_random_seed, init_fleet_env, Trainer_DAOD_no_flip_supression
 
 
 from ppdet.slim import build_slim_model
 
 from ppdet.utils.cli import ArgsParser, merge_args
 import ppdet.utils.check as check
-from ppdet.utils.logger import setup_logger
+from ppdet.utils.logger import setup_logger, setup_save_dir_logger
 logger = setup_logger('train')
 
 
@@ -128,9 +128,7 @@ def run(FLAGS, cfg):
         set_random_seed(0)
 
     # build trainer
-
-    else:
-        trainer = Trainer_DAOD_no_flip_supression(cfg, mode='train')
+    trainer = Trainer_DAOD_no_flip_supression(cfg, mode='train')
 
     # load weights
     if FLAGS.resume is not None:
@@ -147,6 +145,8 @@ def main():
     cfg = load_config(FLAGS.config)
     merge_args(cfg, FLAGS)
     merge_config(FLAGS.opt)
+    log_path = setup_save_dir_logger(cfg.save_dir)
+    logger.info("Terminal log will be saved to {}".format(log_path))
 
     # disable npu in config by default
     if 'use_npu' not in cfg:
@@ -164,7 +164,7 @@ def main():
         cfg.use_mlu = False
 
     if cfg.use_gpu:
-        place = paddle.set_device('gpu:0')
+        place = paddle.set_device(cfg.get("device", "gpu:0"))
     elif cfg.use_npu:
         place = paddle.set_device('npu')
     elif cfg.use_xpu:

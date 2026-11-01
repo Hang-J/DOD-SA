@@ -470,27 +470,6 @@ class Trainer_DAOD_no_flip_supression(object):
         use_fused_allreduce_gradients = self.cfg[
             'use_fused_allreduce_gradients'] if 'use_fused_allreduce_gradients' in self.cfg else False
 
-        stage_single_param_prefixes = (
-            'backbone_stream1',
-            'neck_stream1',
-            'transformer_single',
-            'detr_head_single',
-        )
-        stage_multi_param_prefixes = (
-            'backbone_stream1',
-            'backbone_stream2',
-            'neck_stream1',
-            'neck_stream2',
-            'transformer_DPDETR',
-            'detr_head_DPDETR',
-        )
-        stage2_param_prefixes = stage_multi_param_prefixes + (
-            'transformer_single',
-            'detr_head_single',
-        )
-
-        self._stage_fps_stats = {'name': None, 'time': 0.0, 'images': 0}
-
         for param in self.ema.model.parameters():
             param.stop_gradient = True
 
@@ -582,36 +561,6 @@ class Trainer_DAOD_no_flip_supression(object):
                                 logger.info("***" * 30)
                                 logger.info('STAGE 1 ...')
                                 logger.info("***" * 30)
-                                if self.cfg.get('print_flops', False):
-                                    single_params, single_flops = self._log_stage_flops_and_params(
-                                        data,
-                                        stage_name='stage1_single_base',
-                                        stage_flag='eval_stage1',
-                                        param_prefixes=stage_single_param_prefixes)
-                                    stage1_has_unsup = st_iter < stage2_iter
-                                    if single_params is not None:
-                                        logger.info(
-                                            "Stage stage1 Params (student) : {:.3f} M.".format(
-                                                single_params / 1e6))
-                                        if self.use_ema:
-                                            logger.info(
-                                                "Stage stage1 Params (student+teacher) : {:.3f} M.".format(
-                                                    (single_params * 2) / 1e6))
-                                    if single_flops is not None:
-                                        sup_only = single_flops * 2
-                                        logger.info(
-                                            "Stage stage1 FLOPs (student sup only) : {:.6f} G.".format(
-                                                sup_only))
-                                        if stage1_has_unsup:
-                                            student_total = single_flops * 3
-                                            logger.info(
-                                                "Stage stage1 FLOPs (student sup+unsup) : {:.6f} G.".format(
-                                                    student_total))
-                                            if self.use_ema:
-                                                logger.info(
-                                                    "Stage stage1 FLOPs (student+teacher sup+unsup) : {:.6f} G.".format(
-                                                        student_total +
-                                                        single_flops))
 
                             self.model.train()
                             self.ema.model.eval()
@@ -620,10 +569,6 @@ class Trainer_DAOD_no_flip_supression(object):
                             #data['vis_image_cat'] = paddle.concat([data['vis_image_aug'],data['vis_image']])
                             data['ir_image_cat'] = paddle.concat([data['ir_image_aug'],data['ir_image']])
                             # # concat sup label
-                            # data['gt_bbox_vis_cat'] = paddle.concat([data['gt_bbox_vis'],data['gt_bbox_vis']])
-                            # data['gt_poly_vis_cat'] = paddle.concat([data['gt_poly_vis'],data['gt_poly_vis']])
-                            # data['gt_rbox_vis_cat'] = paddle.concat([data['gt_rbox_vis'],data['gt_rbox_vis']])
-
                             # model forward
                             data['flag'] = 3
                             outputs = self.model(data) #flag=3 means do sup_concat train
@@ -645,21 +590,7 @@ class Trainer_DAOD_no_flip_supression(object):
                             if curr_iter >= st_iter:
 
                                 unsup_weight = train_cfg['unsup_weight']
-                                # if train_cfg['suppress'] == 'linear':
-                                #     tar_iter = st_iter * 2
-                                #     if curr_iter <= tar_iter:
-                                #         unsup_weight *= (curr_iter - st_iter) / st_iter
-                                # elif train_cfg['suppress'] == 'exp':
-                                #     tar_iter = st_iter + 2000
-                                #     if curr_iter <= tar_iter:
-                                #         scale = np.exp((curr_iter - tar_iter) / 1000)
-                                #         unsup_weight *= scale
-                                # elif train_cfg['suppress'] == 'step':
-                                #     tar_iter = st_iter * 2
-                                #     if curr_iter <= tar_iter:
-                                #         unsup_weight *= 0.25
-                                # else:
-                                #     raise ValueError
+
                                 if train_cfg['suppress'] == 'linear':
                                     tar_iter=int(st_iter+(stage2_iter-st_iter)*2/3)
                                     if curr_iter <= tar_iter:
@@ -675,16 +606,6 @@ class Trainer_DAOD_no_flip_supression(object):
                                         unsup_weight *= 0.25
                                 else:
                                     raise ValueError
-                                # if data_unsup_w['image'].shape != data_unsup_s[
-                                #     'image'].shape:
-                                #     data_unsup_w, data_unsup_s = align_weak_strong_shape(
-                                #         data_unsup_w, data_unsup_s)
-
-                                # data_unsup_w['epoch_id'] = epoch_id
-                                # data_unsup_s['epoch_id'] = epoch_id
-                                #
-                                # data_unsup_s['get_data'] = True
-                                 #4 means do student preds unsup_s
                                 
                                 # _,bs,_,_ = student_preds[0].shape
                                 #H = data['im_shape'][0,0]
@@ -739,7 +660,7 @@ class Trainer_DAOD_no_flip_supression(object):
                                     num=(value.shape)[0]
                                     class_ir_match.append(paired_gt_class[i][:num])
                                     class_ir_unmatch.append(paired_gt_class[i][num:])                           
-                                self.paired_label_visual(data['im_id'],data['ir_image'],data['vis_image'],{'bbox': data['gt_rbox_ir'],'class':data['gt_class']},teacher_preds)
+                                #self.paired_label_visual(data['im_id'],data['ir_image'],data['vis_image'],{'bbox': data['gt_rbox_ir'],'class':data['gt_class']},teacher_preds)
                                 # if self.epoch >= self.semi_start_epochs+4:
                                 #     self.paired_label_visual_shiftcorrectshow(data['im_id'],data['ir_image'],data['vis_image'],{'bbox': paired_gt_rbox_ir_match,'class':paired_gt_class},paired_teacher_bbox_match) 
                                 for i in range(len(paired_teacher_bbox_match)):
@@ -763,14 +684,6 @@ class Trainer_DAOD_no_flip_supression(object):
                                                                             paired_teacher_bbox_match, class_ir_match, data['im_shape'],
                                                                             student_preds[3],student_preds[4],student_preds[5],student_preds[6]))                                
 
-                                # fg_num = loss_dict_unsup["fg_sum"]
-                                # del loss_dict_unsup["fg_sum"]
-                                # distill_weights = train_cfg['loss_weight']
-                                # loss_dict_unsup = {
-                                #     k: v * distill_weights[k]
-                                #     for k, v in loss_dict_unsup.items()
-                                # }
-
                                 losses_unsup = loss_dict_unsup['loss'] * unsup_weight
                                 losses_unsup.backward()
 
@@ -788,22 +701,7 @@ class Trainer_DAOD_no_flip_supression(object):
                                 logger.info('STAGE 2 ...')
                                 logger.info("***" * 30)
 
-                                # #
-                                # new_items = {}
-                                # for key in self.status['training_staus'].meters.keys():
-                                #     if '_dn' not in key:
-                                #         new_items[key+'_ir'] = 0.0
-                                #         new_items[key + '_vis'] = 0.0
-                                #     else:
-                                #         temp_key = key.replace('_dn','')
-                                #         new_items[temp_key+'_ir_dn'] = 0.0
-                                #         new_items[temp_key + '_vis_dn'] = 0.0
-                                # self.status['training_staus'].meters.update(new_items)
-                                # del self.status['training_staus'].meters['loss_class_vis']
-                                # del self.status['training_staus'].meters['loss_class_ir']
-                                # del self.status['training_staus'].meters['loss_vis']
-                                # del self.status['training_staus'].meters['loss_ir']
-                                # #
+
 
                                 logger.info('copy weights to multi branch ......')
                                 # copy weights to multi branch
@@ -813,40 +711,6 @@ class Trainer_DAOD_no_flip_supression(object):
                                         stream1_name = name.replace('_stream2','_stream1')
                                         param.set_value(model_params[stream1_name])
                                 logger.info('copy done !!!')
-                                if self.cfg.get('print_flops', False):
-                                    single_params, single_flops = self._log_stage_flops_and_params(
-                                        data,
-                                        stage_name='stage2_single',
-                                        stage_flag='eval_stage1',
-                                        param_prefixes=stage_single_param_prefixes)
-                                    multi_params, multi_flops = self._log_stage_flops_and_params(
-                                        data,
-                                        stage_name='stage2_multi',
-                                        stage_flag='eval_stage2',
-                                        param_prefixes=stage_multi_param_prefixes)
-                                    stage2_params, stage2_matched = self._count_params_by_prefix(
-                                        self._get_base_model(),
-                                        stage2_param_prefixes)
-                                    if not stage2_matched:
-                                        stage2_params = self._count_total_params(
-                                            self._get_base_model())
-                                    logger.info(
-                                        "Stage stage2 Params (student) : {:.3f} M.".format(
-                                            stage2_params / 1e6))
-                                    if self.use_ema:
-                                        logger.info(
-                                            "Stage stage2 Params (student+teacher) : {:.3f} M.".format(
-                                                (stage2_params * 2) / 1e6))
-                                    if single_flops is not None and multi_flops is not None:
-                                        student_total = single_flops * 2 + multi_flops
-                                        logger.info(
-                                            "Stage stage2 FLOPs (student total) : {:.6f} G.".format(
-                                                student_total))
-                                        if self.use_ema:
-                                            logger.info(
-                                                "Stage stage2 FLOPs (student+teacher total) : {:.6f} G.".format(
-                                                    student_total +
-                                                    single_flops))
 
 
                             ########STAGE 2 ---- SINGLE BRANCH
@@ -898,7 +762,7 @@ class Trainer_DAOD_no_flip_supression(object):
                                 num=(value.shape)[0]
                                 class_ir_match.append(paired_gt_class[i][:num])
                                 class_ir_unmatch.append(paired_gt_class[i][num:])
-                            self.paired_label_visual(data['im_id'],data['ir_image'],data['vis_image'],{'bbox': data['gt_rbox_ir'],'class':data['gt_class']},teacher_preds)
+                            #self.paired_label_visual(data['im_id'],data['ir_image'],data['vis_image'],{'bbox': data['gt_rbox_ir'],'class':data['gt_class']},teacher_preds)
 
                             data['teacher_gt_class']=class_ir_match
                             data['teacher_gt_rbox_vis']=paired_teacher_bbox_match           
@@ -921,14 +785,6 @@ class Trainer_DAOD_no_flip_supression(object):
                             loss_dict['loss'] = losses
 
                             #############STAGE 2 ---- MULTI BRANCH
-                                 #paired label processing
-                            # paired_gt_rbox_vis, paired_gt_class, paired_teacher_rbox_ir = self.paired_label_processing(data['gt_rbox_vis'],
-                            #                                                                                  data['gt_class'],
-                            #                                                                                  teacher_preds['bbox'],
-                            #                                                                                  teacher_preds['class'])
-                            # data['paired_gt_rbox_vis'] = paired_gt_rbox_vis
-                            # data['paired_gt_class'] = paired_gt_class
-                            # data['paired_teacher_rbox_ir'] = paired_teacher_rbox_ir
 
                             #self.paired_label_visual_shiftcorrectshow(data['im_id'],data['ir_image'],data['vis_image'],{'bbox': paired_gt_rbox_ir_match,'class':paired_gt_class},paired_teacher_bbox_match) 
                             data['paired_gt_rbox_ir_match'] = paired_gt_rbox_ir_match
@@ -951,29 +807,6 @@ class Trainer_DAOD_no_flip_supression(object):
                                 logger.info("***" * 30)
                                 logger.info('STAGE 3 ...')
                                 logger.info("***" * 30)
-                                if self.cfg.get('print_flops', False):
-                                    multi_params, multi_flops = self._log_stage_flops_and_params(
-                                        data,
-                                        stage_name='stage3',
-                                        stage_flag='eval_stage3',
-                                        param_prefixes=stage_multi_param_prefixes)
-                                    if multi_params is not None:
-                                        logger.info(
-                                            "Stage stage3 Params (student) : {:.3f} M.".format(
-                                                multi_params / 1e6))
-                                        if self.use_ema:
-                                            logger.info(
-                                                "Stage stage3 Params (student+teacher) : {:.3f} M.".format(
-                                                    (multi_params * 2) / 1e6))
-                                    if multi_flops is not None:
-                                        student_total = multi_flops
-                                        logger.info(
-                                            "Stage stage3 FLOPs (student total) : {:.6f} G.".format(
-                                                student_total))
-                                        if self.use_ema:
-                                            logger.info(
-                                                "Stage stage3 FLOPs (student+teacher total) : {:.6f} G.".format(
-                                                    student_total * 2))
                             # do teacher multi
                             with paddle.no_grad():
                                 # data_unsup_w['is_teacher'] = True
@@ -1004,14 +837,6 @@ class Trainer_DAOD_no_flip_supression(object):
                             train_cfg['curr_iter'] = curr_iter
                             train_cfg['st_iter'] = st_iter
 
-
-                            # paired_gt_rbox_ir_match, paired_gt_rbox_ir_unmatch, paired_gt_class, \
-                            #     paired_teacher_bbox_match, paired_teacher_bbox_unmatch = self.paired_label_processing(
-                            #         data['gt_rbox_ir'],
-                            #         data['gt_class'],
-                            #         teacher_preds['bbox'],
-                            #         teacher_preds['class']
-                            #     )
                             paired_gt_rbox_ir_match, paired_gt_rbox_ir_unmatch, paired_gt_class, \
                                     paired_teacher_bbox_match, paired_teacher_bbox_unmatch= self.paired_label_processing(data,teacher_preds['bbox'],teacher_preds['class'],teacher_preds['score'])
                             class_ir_match=[]
@@ -1020,8 +845,7 @@ class Trainer_DAOD_no_flip_supression(object):
                                 num=(value.shape)[0]
                                 class_ir_match.append(paired_gt_class[i][:num])
                                 class_ir_unmatch.append(paired_gt_class[i][num:])
-                            self.paired_label_visual(data['im_id'],data['ir_image'],data['vis_image'],{'bbox': data['gt_rbox_ir'],'class':data['gt_class']},teacher_preds)
-                            #self.paired_label_visual_shiftcorrectshow(data['im_id'],data['ir_image'],data['vis_image'],{'bbox': paired_gt_rbox_ir_match,'class':paired_gt_class},paired_teacher_bbox_match) 
+                            #self.paired_label_visual(data['im_id'],data['ir_image'],data['vis_image'],{'bbox': data['gt_rbox_ir'],'class':data['gt_class']},teacher_preds)
                             data['paired_gt_rbox_ir_match'] = paired_gt_rbox_ir_match
                             data['paired_gt_rbox_ir_unmatch'] = paired_gt_rbox_ir_unmatch
                             data['paired_gt_class'] = paired_gt_class
@@ -1048,11 +872,7 @@ class Trainer_DAOD_no_flip_supression(object):
                     else:
                         self.status['training_staus'].update(outputs)
 
-                iter_cost = time.time() - iter_tic
-                self.status['batch_time'].update(iter_cost)
-                if self.cfg.get('print_fps', False):
-                    self._update_stage_fps(curr_iter, stage2_iter, stage3_iter,
-                                           st_iter, data, iter_cost)
+                self.status['batch_time'].update(time.time() - iter_tic)
                 self._compose_callback.on_step_end(self.status)
 
                 #curr_iter = len(self.loader) * epoch_id + step_id
@@ -1126,8 +946,6 @@ class Trainer_DAOD_no_flip_supression(object):
             if is_snapshot and self.use_ema:
                 self.status.pop('weight')
 
-        if self.cfg.get('print_fps', False):
-            self._log_stage_fps(self._stage_fps_stats)
         self._compose_callback.on_train_end(self.status)
     def paired_label_visual(self, im_id, ir_image, vis_image, bboxes_ir, bboxes_vis):
         def box2corners(pred_bboxes):
@@ -1220,7 +1038,7 @@ class Trainer_DAOD_no_flip_supression(object):
                 # 生成 PIL 图像
                 images.append(Image.fromarray(img_data))
             return images
-        folder = f'paired_label_visual2/{self.epoch}'
+        folder = os.path.join(self.cfg.save_dir, 'paired_label_visual', str(self.epoch))
         # 创建文件夹（如果不存在，且支持递归创建多级目录）
         os.makedirs(folder, exist_ok=True)
         ir_images=tensor_to_pil_images(ir_image)
@@ -1241,92 +1059,6 @@ class Trainer_DAOD_no_flip_supression(object):
                 #logger.info("Detection bbox results save in {}".format(ir_image_savepath+' '+vis_image_savepath))
                 vis_image.save(vis_image_savepath, quality=100)
                 ir_image.save(ir_image_savepath, quality=100)  
-    def paired_label_visual_shiftcorrectshow(self, im_id, ir_image, vis_image, bboxes_ir, bboxes_vis):
-        def box2corners(pred_bboxes):
-            x, y, w, h, angle = pred_bboxes
-            cos_a_half = math.cos(angle) * 0.5
-            sin_a_half = math.sin(angle) * 0.5
-            w_x = cos_a_half * w
-            w_y = sin_a_half * w
-            h_x = -sin_a_half * h
-            h_y = cos_a_half * h
-            return np.array([x + w_x + h_x, y + w_y + h_y, x - w_x + h_x, y - w_y + h_y,x - w_x - h_x, y - w_y - h_y, x + w_x - h_x, y + w_y - h_y])
-        def draw_bbox_paired_ir(image, bboxes_ir,i):
-            """
-            Draw bbox on image
-            """
-            bboxes_ir=copy.deepcopy(bboxes_ir)
-            draw = ImageDraw.Draw(image)
-            count= 0
-            for j,_ in enumerate(bboxes_ir['bbox'][i]):
-                bbox= bboxes_ir['bbox'][i][j]
-                x1, y1, x2, y2, x3, y3, x4, y4 = box2corners(bbox)#*840/640
-                draw.line(
-                    [(x1, y1), (x2, y2), (x3, y3), (x4, y4), (x1, y1)],
-                    width=1,
-                    fill=(255,0,0))
-            return image
-        def draw_bbox_paired_vis(image, bboxes_vis,i):
-            """
-            Draw bbox on image
-            """
-            bboxes_vis=copy.deepcopy(bboxes_vis)
-            draw = ImageDraw.Draw(image)
-            count= 0
-            for j,_ in enumerate(bboxes_vis[i]):
-                bbox= bboxes_vis[i][j]
-                x1, y1, x2, y2, x3, y3, x4, y4 = box2corners(bbox)#*840/640
-                draw.line(
-                    [(x1, y1), (x2, y2), (x3, y3), (x4, y4), (x1, y1)],
-                    width=1,
-                    fill=(0,255,0))
-            return image            
-        def tensor_to_pil_images(tensor):
-            tensor=copy.deepcopy(tensor)
-            # 反标准化参数（ImageNet）
-            mean = np.array([0.485, 0.456, 0.406]).reshape(3, 1, 1)
-            std = np.array([0.229, 0.224, 0.225]).reshape(3, 1, 1)
-            
-            # 将 Tensor 数据移动到 CPU 并转换为 numpy 数组
-            tensor_np = tensor.numpy()  # 假设已处理过梯度或位于 CPU
-            
-            images = []
-            for batch in range(tensor_np.shape[0]):
-                # 提取单张图像数据 [3, H, W]
-                img_data = tensor_np[batch]
-                
-                # 反标准化
-                img_data = img_data * std + mean
-                img_data = np.clip(img_data, 0, 1)  # 限制数值范围
-                
-                # 转换为 HWC 格式并调整到 [0, 255]
-                img_data = np.transpose(img_data, (1, 2, 0))
-                img_data = (img_data * 255).astype(np.uint8)
-                
-                # 生成 PIL 图像
-                images.append(Image.fromarray(img_data))
-            return images
-        folder = f'paired_label_visual_shiftcorrectshow2/{self.epoch}'
-        # 创建文件夹（如果不存在，且支持递归创建多级目录）
-        os.makedirs(folder, exist_ok=True)
-        ir_images=tensor_to_pil_images(ir_image)
-        vis_images=tensor_to_pil_images(vis_image)
-        im_id=copy.deepcopy(im_id)
-        imid2savepath={}
-        im_id=im_id.numpy()+1
-        for i,id in enumerate(im_id):
-            if os.path.exists(f'{self.cfg.TrainDataset.dataset_dir}/train_1000/trainimg/{(id[0]):05d}.jpg'):
-                id_str_ir = '{:05d}'.format(id[0])+'_ir.jpg'
-                id_str_vis = '{:05d}'.format(id[0])+'_vis.jpg'
-                ir_image_savepath =f'{folder}/{id_str_ir}'
-                vis_image_savepath =f'{folder}/{id_str_vis}'
-                vis_image=vis_images[i]
-                ir_image=ir_images[i]
-                vis_image=draw_bbox_paired_vis(vis_image,bboxes_vis,i)
-                ir_image=draw_bbox_paired_ir(ir_image,bboxes_ir,i) 
-                #logger.info("Detection bbox results save in {}".format(ir_image_savepath+' '+vis_image_savepath))
-                vis_image.save(vis_image_savepath, quality=100)
-                ir_image.save(ir_image_savepath, quality=100)
 
     def paired_label_processing(self, data, teacher_bbox, teacher_class, teacher_score,iou_threshold=0.7):
         gt_rbox_ir=copy.deepcopy(data['gt_rbox_ir'])
@@ -1612,7 +1344,7 @@ class Trainer_DAOD_no_flip_supression(object):
             self.vis_gt_data['gt_rbox_vis'][index] = transform_bbox_filp_rotate(self.vis_gt_data['gt_rbox_vis'][index],W,H,angle1_mm,angle2_mm,ratio1_mm,ratio2_mm,flipped_mm)
             for i in range(len(coordinates_ir)):
                 center_points_vis=coordinates_vis[:,0:2]
-                ir_search_scale=(coordinates_ir[i][0],coordinates_ir[i][1],coordinates_ir[i][2]*1.60,coordinates_ir[i][3]*1.60,coordinates_ir[i][4])
+                ir_search_scale=(coordinates_ir[i][0],coordinates_ir[i][1],coordinates_ir[i][2]*1.0,coordinates_ir[i][3]*1.0,coordinates_ir[i][4])
                 mask = points_in_rotated_box(center_points_vis,ir_search_scale)
                 index_in_search=np.where(mask)[0]
                 max_iou=0.0
@@ -1646,9 +1378,9 @@ class Trainer_DAOD_no_flip_supression(object):
                             deta_x=coordinates_vis_whcopy[0]-self.vis_gt_data['gt_rbox_vis'][index][i][0]
                             deta_y=coordinates_vis_whcopy[1]-self.vis_gt_data['gt_rbox_vis'][index][i][1]
                             if self.epoch<self.stage3_start_epochs:
-                                lam=(min(self.epoch,(self.stage2_start_epochs-3))-self.semi_start_epochs)/(self.stage2_start_epochs-self.semi_start_epochs-3)
+                                lam=1.0
                             elif self.epoch>=self.stage3_start_epochs:
-                                lam=(min(self.epoch,(self.stage3_start_epochs+4))-self.stage3_start_epochs+1)/5
+                                lam=1.0
                             self.vis_gt_data['gt_rbox_vis'][index][i,:]=paddle.to_tensor(np.array([self.vis_gt_data['gt_rbox_vis'][index][i][0]+lam*deta_x,self.vis_gt_data['gt_rbox_vis'][index][i][1]+lam*deta_y,coordinates_ir[i][2],coordinates_ir[i][3],coordinates_ir[i][4]], dtype='float32'))
                         coordinates_ir_match.append(coordinates_ir[i])
                         coordinates_vis_match.append(self.vis_gt_data['gt_rbox_vis'][index][i,:])
@@ -1690,26 +1422,22 @@ class Trainer_DAOD_no_flip_supression(object):
                         coordinates_vis_match.append(self.vis_gt_data['gt_rbox_vis'][index][i])
                         categories_ir_new.append(categories_ir[i])
                         categories_vis_match.append(self.vis_gt_data['gt_class'][index][i])              
-            # bboxes=copy.deepcopy(self.vis_gt_data['gt_rbox_vis'][index]) 
-            # image=tensor_to_pil_image(data['vis_image'][mm])
-            # image=draw_bbox_vis(image,bboxes)
-            # image.save(f'/data1/jinhang/DA-DPDETR-Prominent_Position_Shift/DA-DPDETR/dataset/rbox_Drone_Vehicle/train/label_trainimg/{(im_id_mm+1):05d}_before.jpg', quality=99)   
-            origin_vis_rboxes_mm = transform_bbox_rotate_filp(copy.deepcopy(self.vis_gt_data['gt_rbox_vis'][index]),W,H,angle1_mm,angle2_mm,ratio1_mm,ratio2_mm,flipped_mm,ratio3=640/840)          
-            origin_ir_rboxes_mm = transform_bbox_rotate_filp(paddle.to_tensor(copy.deepcopy(coordinates_ir),dtype='float32'),W,H,angle1_mm,angle2_mm,ratio1_mm,ratio2_mm,flipped_mm,ratio3=640/840)        
-            folder = f'/data1/jinhang/Experiment/shiftcorrect_vision2/{self.epoch}/train'
-            # 创建文件夹（如果不存在，且支持递归创建多级目录）
-            os.makedirs(folder, exist_ok=True)
-            if os.path.exists(f'{self.cfg.TrainDataset.dataset_dir}/train_1000/trainimg/{(im_id_mm+1):05d}.jpg'):
-                image_vis=Image.open(f'{self.cfg.TrainDataset.dataset_dir}/train_1000/trainimg/{(im_id_mm+1):05d}.jpg').convert('RGB')
-                bboxes_vis=copy.deepcopy(origin_vis_rboxes_mm)
-                bboxes_ir=copy.deepcopy(origin_ir_rboxes_mm)
-                image=draw_bbox_vis(image_vis,bboxes_vis,bboxes_ir)
-                image.save(f'{folder}/{(im_id_mm+1):05d}_vis_shiftcorrect.jpg', quality=100)
-            if os.path.exists(f'{self.cfg.TrainDataset.dataset_dir}/train_1000/trainimgr/{(im_id_mm+1):05d}.jpg'):
-                image_ir=Image.open(f'{self.cfg.TrainDataset.dataset_dir}/train_1000/trainimgr/{(im_id_mm+1):05d}.jpg').convert('RGB')
-                bboxes=copy.deepcopy(origin_ir_rboxes_mm)
-                image=draw_bbox_ir(image_ir,bboxes)
-                image.save(f'{folder}/{(im_id_mm+1):05d}_ir_gt.jpg', quality=100)
+
+            # origin_vis_rboxes_mm = transform_bbox_rotate_filp(copy.deepcopy(self.vis_gt_data['gt_rbox_vis'][index]),W,H,angle1_mm,angle2_mm,ratio1_mm,ratio2_mm,flipped_mm,ratio3=640/840)
+            # origin_ir_rboxes_mm = transform_bbox_rotate_filp(paddle.to_tensor(copy.deepcopy(coordinates_ir),dtype='float32'),W,H,angle1_mm,angle2_mm,ratio1_mm,ratio2_mm,flipped_mm,ratio3=640/840)
+            # folder = os.path.join(self.cfg.save_dir, 'shiftcorrect_vision', str(self.epoch))
+            # os.makedirs(folder, exist_ok=True)
+            # if os.path.exists(f'{self.cfg.TrainDataset.dataset_dir}/train_1000/trainimg/{(im_id_mm+1):05d}.jpg'):
+            #     image_vis=Image.open(f'{self.cfg.TrainDataset.dataset_dir}/train_1000/trainimg/{(im_id_mm+1):05d}.jpg').convert('RGB')
+            #     bboxes_vis=copy.deepcopy(origin_vis_rboxes_mm)
+            #     bboxes_ir=copy.deepcopy(origin_ir_rboxes_mm)
+            #     image=draw_bbox_vis(image_vis,bboxes_vis,bboxes_ir)
+            #     image.save(f'{folder}/{(im_id_mm+1):05d}_vis_shiftcorrect.jpg', quality=100)
+            # if os.path.exists(f'{self.cfg.TrainDataset.dataset_dir}/train_1000/trainimgr/{(im_id_mm+1):05d}.jpg'):
+            #     image_ir=Image.open(f'{self.cfg.TrainDataset.dataset_dir}/train_1000/trainimgr/{(im_id_mm+1):05d}.jpg').convert('RGB')
+            #     bboxes=copy.deepcopy(origin_ir_rboxes_mm)
+            #     image=draw_bbox_ir(image_ir,bboxes)
+            #     image.save(f'{folder}/{(im_id_mm+1):05d}_ir_gt.jpg', quality=100)
             self.vis_gt_data['gt_rbox_vis'][index] = transform_bbox_rotate_filp(self.vis_gt_data['gt_rbox_vis'][index],W,H,angle1_mm,angle2_mm,ratio1_mm,ratio2_mm,flipped_mm)
             # bboxes=copy.deepcopy(self.vis_gt_data['gt_rbox_vis'][index]) 
             # image=tensor_to_pil_image(data['vis_image'][mm])
@@ -2659,172 +2387,6 @@ class Trainer_DAOD_no_flip_supression(object):
             os.path.join(save_dir, 'model'),
             input_spec=pruned_input_spec)
         logger.info("Export Post-Quant model and saved in {}".format(save_dir))
-
-    def _get_base_model(self):
-        if hasattr(self.model, '_layers'):
-            return self.model._layers
-        return self.model
-
-    def _count_total_params(self, model):
-        total = 0
-        for name, param in model.named_parameters():
-            if any(x in name for x in ['_mean', '_variance', 'aux_']):
-                continue
-            total += int(np.prod(param.shape))
-        return total
-
-    def _count_params_by_prefix(self, model, prefixes):
-        total = 0
-        matched = False
-        for name, param in model.named_parameters():
-            if any(x in name for x in ['_mean', '_variance', 'aux_']):
-                continue
-            for prefix in prefixes:
-                if name.startswith(prefix):
-                    matched = True
-                    total += int(np.prod(param.shape))
-                    break
-        return total, matched
-
-    def _build_flops_inputs(self, data):
-        if isinstance(data, typing.Sequence):
-            data = data[0]
-        inputs = {}
-        for key in ['vis_image', 'ir_image', 'im_shape', 'scale_factor', 'pad_mask']:
-            if key not in data:
-                continue
-            value = data[key]
-            if isinstance(value, paddle.Tensor):
-                if len(value.shape) > 0:
-                    value = value[0].unsqueeze(0)
-            inputs[key] = value
-        return inputs
-
-    def _log_stage_flops_and_params(self, data, stage_name, stage_flag, param_prefixes):
-        model = self._get_base_model()
-        if param_prefixes:
-            params, matched = self._count_params_by_prefix(model, param_prefixes)
-        else:
-            params, matched = self._count_total_params(model), True
-        if not matched:
-            params = self._count_total_params(model)
-            logger.warning(
-                "Stage {} param prefixes not found, fallback to total params.".
-                format(stage_name))
-        logger.info("Stage {} Params : {:.3f} M.".format(stage_name,
-                                                         params / 1e6))
-        try:
-            import paddleslim
-        except Exception:
-            logger.warning(
-                "Unable to calculate FLOPs for stage {}, please install paddleslim, for example: `pip install paddleslim`"
-                .format(stage_name))
-            return params, None
-        from paddleslim.analysis import dygraph_flops as flops
-        inputs = self._build_flops_inputs(data)
-        required = ['ir_image']
-        if stage_flag in ['eval_stage2', 'eval_stage3']:
-            required.append('vis_image')
-        missing = [k for k in required if k not in inputs]
-        if missing:
-            logger.warning(
-                "Stage {} FLOPs skipped, missing inputs: {}".format(
-                    stage_name, ', '.join(missing)))
-            return params, None
-
-        class _StageFlopsWrapper(nn.Layer):
-            def __init__(self, model, flag):
-                super(_StageFlopsWrapper, self).__init__()
-                self.model = model
-                self.flag = flag
-
-            def forward(self, inputs):
-                input_dict = dict(inputs)
-                input_dict['flag'] = self.flag
-                return self.model(input_dict)
-
-        prev_training = model.training
-        prev_exclude = getattr(model, 'exclude_post_process', None)
-        model.eval()
-        if prev_exclude is not None:
-            model.exclude_post_process = True
-        wrapper = _StageFlopsWrapper(model, stage_flag)
-        try:
-            with paddle.no_grad():
-                stage_flops = flops(wrapper, [inputs]) / (1000**3)
-        except Exception as e:
-            if prev_exclude is not None:
-                model.exclude_post_process = prev_exclude
-            if prev_training:
-                model.train()
-            else:
-                model.eval()
-            logger.warning(
-                "Stage {} FLOPs failed: {}".format(stage_name, e))
-            return params, None
-        if prev_exclude is not None:
-            model.exclude_post_process = prev_exclude
-        if prev_training:
-            model.train()
-        else:
-            model.eval()
-        shape_info = []
-        if 'vis_image' in inputs:
-            shape_info.append('vis {}'.format(list(inputs['vis_image'].shape)))
-        if 'ir_image' in inputs:
-            shape_info.append('ir {}'.format(list(inputs['ir_image'].shape)))
-        shape_str = ', '.join(shape_info) if shape_info else 'unknown'
-        logger.info("Stage {} FLOPs : {:.6f} G. (input {})".format(
-            stage_name, stage_flops, shape_str))
-        return params, stage_flops
-
-    def _get_stage_name(self, curr_iter, stage2_iter, stage3_iter):
-        if curr_iter < stage2_iter:
-            return 'stage1'
-        if curr_iter < stage3_iter:
-            return 'stage2'
-        return 'stage3'
-
-    def _get_batch_size(self, data):
-        if isinstance(data, typing.Sequence):
-            data = data[0]
-        if isinstance(data, dict):
-            if 'im_id' in data and isinstance(data['im_id'], paddle.Tensor):
-                return int(data['im_id'].shape[0])
-            for key in ['ir_image', 'vis_image']:
-                if key in data and isinstance(data[key], paddle.Tensor):
-                    return int(data[key].shape[0])
-        return 0
-
-    def _calc_stage_images(self, stage_name, bs, curr_iter, st_iter):
-        return bs
-
-    def _update_stage_fps(self, curr_iter, stage2_iter, stage3_iter, st_iter,
-                          data, iter_cost):
-        stage_name = self._get_stage_name(curr_iter, stage2_iter, stage3_iter)
-        if self._stage_fps_stats['name'] != stage_name:
-            self._log_stage_fps(self._stage_fps_stats)
-            self._stage_fps_stats = {
-                'name': stage_name,
-                'time': 0.0,
-                'images': 0
-            }
-        bs = self._get_batch_size(data)
-        if bs <= 0:
-            return
-        images = self._calc_stage_images(stage_name, bs, curr_iter, st_iter)
-        self._stage_fps_stats['time'] += float(iter_cost)
-        self._stage_fps_stats['images'] += int(images)
-
-    def _log_stage_fps(self, stats):
-        if not stats or stats.get('name') is None:
-            return
-        if stats.get('time', 0) <= 0:
-            return
-        fps = stats['images'] / stats['time']
-        logger.info(
-            "Stage {} FPS (images/s) : {:.3f}. ({} images / {:.2f}s)".format(
-                stats['name'], fps, stats['images'], stats['time']))
 
     def _flops(self, loader):
         if hasattr(self.model, 'aux_neck'):

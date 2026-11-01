@@ -15,12 +15,94 @@
 import logging
 import os
 import sys
+import atexit
 
 import paddle.distributed as dist
 
-__all__ = ['setup_logger']
+__all__ = ['setup_logger', 'setup_save_dir_logger']
 
 logger_initialized = []
+_terminal_log_file = None
+_terminal_log_path = None
+_origin_stdout = sys.stdout
+_origin_stderr = sys.stderr
+
+
+class _TeeStream(object):
+    def __init__(self, stream, log_file):
+        self.stream = stream
+        self.log_file = log_file
+
+    def write(self, data):
+        self.stream.write(data)
+        self.log_file.write(data)
+        return len(data)
+
+    def flush(self):
+        self.stream.flush()
+        self.log_file.flush()
+
+    def isatty(self):
+        return self.stream.isatty()
+
+    def fileno(self):
+        return self.stream.fileno()
+
+
+def _refresh_stream_handlers():
+    for logger_name in logger_initialized:
+        logger = logging.getLogger(logger_name)
+        for handler in logger.handlers:
+            if isinstance(handler, logging.FileHandler):
+                continue
+            if isinstance(handler, logging.StreamHandler):
+                if handler.stream is _origin_stderr:
+                    handler.setStream(sys.stderr)
+                else:
+                    handler.setStream(sys.stdout)
+
+
+def _close_terminal_log_file():
+    global _terminal_log_file
+    if _terminal_log_file is not None:
+        try:
+            if isinstance(sys.stdout, _TeeStream):
+                sys.stdout = _origin_stdout
+            if isinstance(sys.stderr, _TeeStream):
+                sys.stderr = _origin_stderr
+            _terminal_log_file.flush()
+            _terminal_log_file.close()
+        finally:
+            _terminal_log_file = None
+
+
+def setup_save_dir_logger(save_dir, filename='terminal.log'):
+    global _terminal_log_file, _terminal_log_path
+
+    if save_dir is None:
+        return None
+
+    log_path = filename if os.path.isabs(filename) else os.path.join(
+        save_dir, filename)
+    log_path = os.path.abspath(log_path)
+
+    if _terminal_log_path == log_path:
+        return log_path
+
+    if _terminal_log_file is not None:
+        _close_terminal_log_file()
+
+    log_dir = os.path.dirname(log_path)
+    if log_dir:
+        os.makedirs(log_dir, exist_ok=True)
+
+    _terminal_log_file = open(log_path, mode='a', buffering=1, encoding='utf-8')
+    _terminal_log_path = log_path
+    sys.stdout = _TeeStream(_origin_stdout, _terminal_log_file)
+    sys.stderr = _TeeStream(_origin_stderr, _terminal_log_file)
+    _refresh_stream_handlers()
+    atexit.register(_close_terminal_log_file)
+    return log_path
 
 
 def setup_logger(name="ppdet", output=None):
@@ -61,7 +143,9 @@ def setup_logger(name="ppdet", output=None):
             filename = os.path.join(output, "log.txt")
         if local_rank > 0:
             filename = filename + ".rank{}".format(local_rank)
-        os.makedirs(os.path.dirname(filename))
+        dirname = os.path.dirname(filename)
+        if dirname:
+            os.makedirs(dirname, exist_ok=True)
         fh = logging.FileHandler(filename, mode='a')
         fh.setLevel(logging.DEBUG)
         fh.setFormatter(logging.Formatter())

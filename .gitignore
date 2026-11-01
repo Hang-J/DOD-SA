@@ -1,0 +1,52 @@
+# Python caches and generated packages
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+*.o
+*.so
+*.egg
+.pytest_cache/
+
+# Local environments and credentials
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Datasets, checkpoints and experiment outputs
+/dataset/
+/datasets/
+/DA-DPDETR-Prominent_Poistion_Shift/dataset/
+/DA-DPDETR-Prominent_Poistion_Shift/datasets/
+/DA-DPDETR-Prominent_Position_Shift-notheta/dataset/
+/DA-DPDETR-Prominent_Position_Shift-notheta/datasets/
+pretrained/
+*.pdparams
+*.pdema
+*.pdopt
+*.pdmodel
+*.pdiparams
+outputs/
+output/
+output*/
+work_dirs/
+logs/
+*.log
+vdl_log_dir/
+voc_pr_curve/
+
+# Local manuscript and extraction records
+manuscript_TGRS_initial.pdf
+bare_jrnl_new_sample4.pdf
+COPY_MANIFEST.json
+VERIFICATION.json
+pretrain_weights_structure.txt
+revision_experiment_tables.md
+
+# Editor files
+.vscode/
+.idea/
+.DS_Store

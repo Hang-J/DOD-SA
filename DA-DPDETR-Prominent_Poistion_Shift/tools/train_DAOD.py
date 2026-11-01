@@ -38,7 +38,7 @@ from ppdet.slim import build_slim_model
 
 from ppdet.utils.cli import ArgsParser, merge_args
 import ppdet.utils.check as check
-from ppdet.utils.logger import setup_logger
+from ppdet.utils.logger import setup_logger, setup_save_dir_logger
 logger = setup_logger('train')
 
 
@@ -146,6 +146,8 @@ def main():
     cfg = load_config(FLAGS.config)
     merge_args(cfg, FLAGS)
     merge_config(FLAGS.opt)
+    log_path = setup_save_dir_logger(cfg.save_dir)
+    logger.info("Terminal log will be saved to {}".format(log_path))
 
     # disable npu in config by default
     if 'use_npu' not in cfg:

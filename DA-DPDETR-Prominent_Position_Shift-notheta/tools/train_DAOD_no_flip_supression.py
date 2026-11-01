@@ -164,7 +164,7 @@ def main():
         cfg.use_mlu = False
 
     if cfg.use_gpu:
-        place = paddle.set_device('gpu:0')
+        place = paddle.set_device(cfg.get("device", "gpu:0"))
     elif cfg.use_npu:
         place = paddle.set_device('npu')
     elif cfg.use_xpu:
