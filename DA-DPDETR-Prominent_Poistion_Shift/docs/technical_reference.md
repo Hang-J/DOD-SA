@@ -78,17 +78,17 @@ The working snapshot should not be presented as an exact reconstruction of the p
 | --- | ---: | ---: |
 | Labeled-modality burn-in, K1 | 20 | 5 |
 | Single-modality teacher–student learning, K2 | 10 | 10 |
-| SM-guided dual-modality training, K3 | 15 | 20 |
+| SM-guided dual-modality training, K3 | 20 | 20 |
 | DMD refinement, K4 | 20 | 65 |
-| Total | 65 | 100 |
+| Total | 70 | 100 |
 
 The paper's duration tuple corresponds to the following zero-based boundaries:
 
 ```yaml
 semi_start_epochs: 20
 stage2_start_epochs: 30
-stage3_start_epochs: 45
-epoch: 65
+stage3_start_epochs: 50
+epoch: 70
 ```
 
 This is a translation of the paper's stage lengths, not a separately validated reproduction configuration. Changing these four values alone does not resolve implementation-level differences.
